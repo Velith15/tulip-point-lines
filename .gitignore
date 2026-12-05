@@ -4,3 +4,4 @@
 # local tool state
 .claude/
 .vercel/
+.vercelignore

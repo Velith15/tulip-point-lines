@@ -5,19 +5,11 @@ Stems rise, leaves unfurl, buds swell and open, and fireflies drift in the backg
 
 **Live:** https://tulip-point-lines.vercel.app
 
-## Files
-- `tulip-points.html` - the main piece (WebGL point cloud, growth animation, fireflies)
-- `tulips.html` - an earlier p5.js sketch (uses `p5.min.js`)
-
 ## Run locally
-Serve the folder with any static server and open `tulip-points.html`, for example:
-
-```
-python -m http.server 5173
-```
+Open `index.html` in a browser. No build step or dependencies.
 
 ## Recording an Instagram story
-Open `tulip-points.html?record` in Chrome. It records 22 seconds at 1080x1920 and downloads
+Open `index.html?record` in Chrome. It records 22 seconds at 1080x1920 and downloads
 `tulips-story.mp4`.
 
 ## Controls
