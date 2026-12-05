@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tulips</title>
+<script src="p5.min.js"></script>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+</head>
+<body>
+<script>
+// p5.js — minimal growing tulip bouquet: solid glowing petals, fine veins,
+// speckles, hairy rims, faint streak lines. Click to regrow.
+
+const PALETTE = [
+  { deep: [120, 0, 25],    bright: [255, 55, 85]   }, // red
+  { deep: [150, 15, 80],   bright: [255, 120, 185] }, // pink
+  { deep: [190, 95, 0],    bright: [255, 225, 95]  }, // yellow
+  { deep: [70, 10, 130],   bright: [205, 130, 255] }, // purple
+  { deep: [185, 50, 0],    bright: [255, 150, 60]  }, // orange
+  { deep: [150, 140, 150], bright: [255, 250, 245] }, // white
+];
+const BUD_DEEP = [20, 70, 30], BUD_BRIGHT = [110, 190, 90];
+const GROW = 7, HOLD = 6, FADE = 1.5;
+
+let tulips = [], streaks = [], grass = [], pollen = [];
+let startT = 0;
+
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+  pixelDensity(min(2, displayDensity()));
+  makeBouquet();
+}
+
+function windowResized() { resizeCanvas(windowWidth, windowHeight); makeBouquet(); }
+function mousePressed() { makeBouquet(); }
+
+// ---------- helpers ----------
+const mixArr = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const easeOut = t => 1 - pow(1 - t, 3);
+const easeInOut = t => -(cos(PI * t) - 1) / 2;
+const seg = (g, a, b) => constrain((g - a) / (b - a), 0, 1);
+
+function glow(blur, c) {           // p5 has no glow; shadowBlur via drawingContext
+  drawingContext.shadowBlur = blur;
+  drawingContext.shadowColor = c ? color(c).toString() : 'transparent';
+}
+
+// ---------- layout ----------
+function makeBouquet() {
+  startT = millis() / 1000;
+  const U = min(width, height);
+  const n = width > 900 ? 7 : 5;
+  const colors = shuffle([...PALETTE]);
+  tulips = [];
+
+  for (let i = 0; i < n; i++) {
+    const a = map(i, 0, n - 1, -0.55, 0.55) + random(-0.08, 0.08);
+    const L = height * random(0.48, 0.72);
+    const bx = width / 2 + random(-U * 0.04, U * 0.04), by = height + 10;
+    const S = U * random(0.15, 0.2);
+    const t = {
+      bx, by, S,
+      hx: bx + sin(a) * L, hy: by - cos(a) * L,
+      cx: bx + sin(a) * L * 0.25, cy: by - L * 0.5,
+      ...colors[i % colors.length],
+      delay: random(0, 2.5), phase: random(TWO_PI),
+      petals: [], leaves: [],
+    };
+    // back petals first (shaded), then the front ones
+    const defs = [
+      { ang: -0.36, w: 0.9,  h: 0.95, b: 0.55 },
+      { ang:  0.36, w: 0.9,  h: 0.95, b: 0.55 },
+      { ang:  0.0,  w: 0.95, h: 1.0,  b: 0.5  },
+      { ang: -0.2,  w: 0.85, h: 0.98, b: 0.85 },
+      { ang:  0.2,  w: 0.85, h: 0.98, b: 0.85 },
+      { ang:  0.0,  w: 0.9,  h: 0.93, b: 1.0  },
+    ];
+    for (const d of defs) {
+      const p = { ...d, ang: d.ang + random(-0.04, 0.04), seed: random(1000), dots: [], hairs: [] };
+      for (let k = 0; k < 22; k++) p.dots.push({ k: random(-0.8, 0.8), u: random(0.25, 0.85), r: random(0.4, 1.3) });
+      for (let k = 0; k < 26; k++) p.hairs.push({ u: random(0.15, 0.98), side: random() < 0.5 ? -1 : 1, len: random(0.05, 0.3), du: random(-0.03, 0.03) });
+      t.petals.push(p);
+    }
+    const side0 = random() < 0.5 ? -1 : 1;
+    const nl = random() < 0.5 ? 2 : 1;
+    for (let l = 0; l < nl; l++) {
+      t.leaves.push({ a: random(0.04, 0.22), side: l ? -side0 : side0, len: L * random(0.3, 0.45), wid: S * random(0.1, 0.14), curl: random(0.5, 1.1) });
+    }
+    tulips.push(t);
+  }
+  tulips.sort((a, b) => a.S - b.S); // smaller ones sit behind
+
+  streaks = [];
+  for (let i = 0; i < 26; i++) {
+    streaks.push({ x: width / 2 + random(-U * 0.45, U * 0.45), y: random(height * 0.15, height * 0.85), len: random(30, 260), a: random(8, 25), v: random(-0.3, 0.3) });
+  }
+  grass = [];
+  for (let i = 0; i < width / 6; i++) grass.push({ x: random(width), h: random(15, 70) * (U / 800), lean: random(-0.4, 0.4), p: random(TWO_PI) });
+  pollen = [];
+  for (let i = 0; i < 40; i++) pollen.push({ x: random(width), y: random(height), v: random(0.15, 0.5), s: random(1.5, 3.5), p: random(TWO_PI) });
+}
+
+// ---------- frame ----------
+function draw() {
+  const T = millis() / 1000 - startT;
+  const end = max(tulips.map(t => t.delay)) + GROW + HOLD;
+  let F = 1;
+  if (T > end) F = 1 - (T - end) / FADE;
+  if (F <= 0) { makeBouquet(); return; }
+  const intro = min(1, T / 2);
+
+  blendMode(BLEND);
+  background(0);
+  groundGlow();
+
+  drawStreaks(F * intro);
+  for (const t of tulips) {
+    const g = constrain((T - t.delay) / GROW, 0, 1);
+    if (g > 0) drawTulip(t, g, T, F);
+  }
+  drawGrass(T, F * intro);
+  drawPollen(T, F * intro);
+}
+
+function groundGlow() {
+  noStroke();
+  const R = max(width, height) * 1.4;
+  for (let r = R; r > 0; r -= R / 30) {
+    fill(20, 60, 35, 3);
+    ellipse(width / 2, height, r, r * 0.8);
+  }
+}
+
+function drawStreaks(F) {
+  blendMode(ADD);
+  strokeWeight(1);
+  for (const s of streaks) {
+    s.x += s.v;
+    stroke(220, 225, 235, s.a * F);
+    line(s.x - s.len / 2, s.y, s.x + s.len / 2, s.y);
+  }
+  blendMode(BLEND);
+}
+
+function drawGrass(T, F) {
+  noFill();
+  strokeWeight(1);
+  stroke(70, 150, 90, 90 * F);
+  for (const b of grass) {
+    const sw = sin(T * 1.1 + b.p + b.x * 0.01) * 0.12;
+    const tx = b.x + (b.lean + sw) * b.h;
+    bezier(b.x, height, b.x, height - b.h * 0.6, tx, height - b.h * 0.8, tx, height - b.h);
+  }
+}
+
+function drawPollen(T, F) {
+  blendMode(ADD);
+  for (const p of pollen) {
+    p.y -= p.v;
+    p.x += sin(T + p.p) * 0.25;
+    if (p.y < -5) { p.y = height + 5; p.x = random(width); }
+    stroke(255, 230, 170, (60 + 60 * sin(T * 3 + p.p)) * F);
+    strokeWeight(p.s);
+    point(p.x, p.y);
+  }
+  blendMode(BLEND);
+}
+
+// ---------- stem ----------
+function stemPt(t, s) {
+  const u = 1 - s;
+  return createVector(u * u * t.bx + 2 * u * s * t.cx + s * s * t.hx,
+                      u * u * t.by + 2 * u * s * t.cy + s * s * t.hy);
+}
+function stemTan(t, s) {
+  return createVector(2 * (1 - s) * (t.cx - t.bx) + 2 * s * (t.hx - t.cx),
+                      2 * (1 - s) * (t.cy - t.by) + 2 * s * (t.hy - t.cy));
+}
+
+function drawTulip(t, g, T, F) {
+  const stemG = easeOut(seg(g, 0, 0.45));
+  const leafG = easeOut(seg(g, 0.1, 0.55));
+  const budG  = easeOut(seg(g, 0.35, 0.6));
+  const bloom = easeInOut(seg(g, 0.55, 0.85)); // green bud -> colour
+  const open  = easeInOut(seg(g, 0.7, 1));     // cup opens slightly
+  const A = 255 * F;
+
+  // stem: thick glowing line + thin highlight
+  const pts = [];
+  for (let i = 0; i <= 40; i++) pts.push(stemPt(t, (i / 40) * stemG));
+  noFill();
+  glow(t.S * 0.08, color(80, 200, 110, 150));
+  stroke(31, 107, 52, A);
+  strokeWeight(t.S * 0.045);
+  beginShape(); pts.forEach(v => vertex(v.x, v.y)); endShape();
+  glow(0);
+  blendMode(ADD);
+  stroke(140, 230, 150, 110 * F);
+  strokeWeight(1);
+  beginShape(); pts.forEach(v => vertex(v.x, v.y)); endShape();
+  blendMode(BLEND);
+
+  for (const lf of t.leaves) if (stemG > lf.a) drawLeaf(t, lf, leafG, T, F);
+
+  if (budG <= 0) return;
+  const head = stemPt(t, stemG);
+  const tan = stemTan(t, stemG);
+  push();
+  translate(head.x, head.y);
+  rotate(tan.heading() + HALF_PI + sin(T * 0.8 + t.phase) * 0.04 * g);
+  const S = t.S * budG;
+  const deep = mixArr(BUD_DEEP, t.deep, bloom);
+  const bright = mixArr(BUD_BRIGHT, t.bright, bloom);
+
+  // soft halo behind the head
+  blendMode(ADD);
+  noStroke();
+  for (let r = S * 2.6; r > 0; r -= S * 0.2) {
+    fill(bright[0], bright[1], bright[2], 4 * bloom * F);
+    circle(0, -S * 0.5, r);
+  }
+  blendMode(BLEND);
+
+  for (const p of t.petals) drawPetal(t, p, S, open, bloom, deep, bright, T, F);
+  pop();
+}
+
+// petal geometry: k in [-1,1] across, u in [0,1] base -> tip, unit size
+function pp(p, k, u, open) {
+  const ang = p.ang * (0.6 + open * 0.6);
+  let w = 0.4 * p.w * sin(PI * pow(u, 0.62)) * (1 - 0.1 * u);
+  w *= 1 - (1 - open) * u * 0.3;                 // bud narrows at the top
+  const x = k * w + Math.sign(p.ang) * open * u * u * 0.08;
+  const y = -u * p.h;
+  return createVector(x, y).rotate(ang);
+}
+
+function drawPetal(t, p, S, open, bloom, deep, bright, T, F) {
+  const N = 22;
+  const A = 255 * F;
+  const left = [], right = [];
+  for (let i = 0; i <= N; i++) {
+    left.push(pp(p, -1, i / N, open).mult(S));
+    right.push(pp(p, 1, i / N, open).mult(S));
+  }
+
+  // solid gradient body: strips from base (warm deep) to tip (bright)
+  const cBase = color(...mixArr(deep, [255, 220, 120], 0.25 * bloom).map(v => v * p.b), A);
+  const cMid = color(...deep.map(v => v * p.b), A);
+  const cTip = color(...bright.map(v => v * p.b), A);
+  strokeWeight(1);
+  for (let i = 0; i < N; i++) {
+    const u = (i + 0.5) / N;
+    const c = u < 0.35 ? lerpColor(cBase, cMid, u / 0.35) : lerpColor(cMid, cTip, (u - 0.35) / 0.65);
+    fill(c); stroke(c);
+    quad(left[i].x, left[i].y, left[i + 1].x, left[i + 1].y,
+         right[i + 1].x, right[i + 1].y, right[i].x, right[i].y);
+  }
+
+  // glowing rim
+  blendMode(ADD);
+  noFill();
+  glow(S * 0.1, color(bright[0], bright[1], bright[2], 230));
+  const rim = mixArr(bright, [255, 255, 255], 0.4);
+  stroke(rim[0], rim[1], rim[2], 130 * p.b * F);
+  beginShape();
+  left.forEach(v => vertex(v.x, v.y));
+  for (let i = N; i >= 0; i--) vertex(right[i].x, right[i].y);
+  endShape(CLOSE);
+  glow(0);
+
+  // fine veins
+  const vein = mixArr(bright, [255, 255, 255], 0.3);
+  stroke(vein[0], vein[1], vein[2], 40 * p.b * F);
+  strokeWeight(0.6);
+  for (let k = -0.9; k <= 0.9; k += 0.09) {
+    beginShape();
+    for (let i = 1; i <= N; i++) {
+      const u = i / N;
+      const wob = (noise(p.seed + k * 5, u * 3, T * 0.3) - 0.5) * 0.12 * u;
+      const v = pp(p, constrain(k + wob, -0.97, 0.97), u, open).mult(S);
+      vertex(v.x, v.y);
+    }
+    endShape();
+  }
+
+  // hairy fuzz on the edges
+  stroke(bright[0], bright[1], bright[2], 90 * p.b * F);
+  strokeWeight(0.7);
+  for (const h of p.hairs) {
+    const a = pp(p, h.side, h.u, open).mult(S);
+    const b = pp(p, h.side * (1 + h.len), h.u + h.du, open).mult(S);
+    line(a.x, a.y, b.x, b.y);
+  }
+  blendMode(BLEND);
+
+  // speckles
+  noStroke();
+  fill(t.deep[0] * 0.35, t.deep[1] * 0.35, t.deep[2] * 0.35, 140 * bloom * F);
+  for (const d of p.dots) {
+    const v = pp(p, d.k, d.u, open).mult(S);
+    circle(v.x, v.y, d.r * S * 0.024);
+  }
+}
+
+function drawLeaf(t, lf, leafG, T, F) {
+  const L = lf.len * leafG;
+  if (L < 2) return;
+  const base = stemPt(t, lf.a);
+  const phi = stemTan(t, lf.a).heading();
+  const N = 20;
+  const cl = [];
+  let pos = base.copy();
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const ang = phi + lf.side * (0.2 + lf.curl * u * u) + sin(T * 0.7 + lf.a * 20) * 0.03 * u;
+    cl.push({ pos: pos.copy(), ang });
+    pos.add(p5.Vector.fromAngle(ang, L / N));
+  }
+  const W = lf.wid * sqrt(leafG);
+  const edge = k => cl.map(({ pos, ang }, i) => {
+    const u = i / N;
+    const w = k * W * sin(PI * pow(u, 0.5)) * pow(1 - u, 0.3);
+    return createVector(pos.x - sin(ang) * w, pos.y + cos(ang) * w);
+  });
+  const A = edge(1), B = edge(-1);
+
+  // gradient body: strips dark at base -> lighter at tip
+  const c0 = color(15, 61, 29, 255 * F), c1 = color(47, 143, 72, 255 * F);
+  strokeWeight(1);
+  for (let i = 0; i < N; i++) {
+    const c = lerpColor(c0, c1, i / N);
+    fill(c); stroke(c);
+    quad(A[i].x, A[i].y, A[i + 1].x, A[i + 1].y, B[i + 1].x, B[i + 1].y, B[i].x, B[i].y);
+  }
+  // glowing edge + midrib
+  blendMode(ADD);
+  noFill();
+  glow(6, color(90, 220, 120, 180));
+  stroke(130, 230, 150, 90 * F);
+  strokeWeight(0.8);
+  beginShape();
+  A.forEach(v => vertex(v.x, v.y));
+  for (let i = N; i >= 0; i--) vertex(B[i].x, B[i].y);
+  endShape(CLOSE);
+  glow(0);
+  stroke(150, 240, 160, 60 * F);
+  beginShape(); cl.forEach(({ pos }) => vertex(pos.x, pos.y)); endShape();
+  blendMode(BLEND);
+}
+</script>
+</body>
+</html>

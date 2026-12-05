@@ -1,0 +1,6 @@
+# copyrighted music: not redistributed in the repo (add your own golden-brown.mp3 locally)
+*.mp3
+*.mp4
+# local tool state
+.claude/
+.vercel/
