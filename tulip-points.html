@@ -8,29 +8,12 @@
   html,body{margin:0;height:100%;background:#000;overflow:hidden}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
   #bugs{z-index:0} #gl{z-index:1}
-  #hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);color:#fff;opacity:.45;font:12px/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;transition:opacity 1s;pointer-events:none;z-index:2}
 </style>
 </head>
 <body>
 <script>const REC = new URLSearchParams(location.search).has('record');</script>
 <canvas id="bugs"></canvas>
 <canvas id="gl"></canvas>
-<!-- background music: plays only while this tab is visible; pauses when you switch away -->
-<audio id="bgm" src="golden-brown.mp3" loop preload="auto"></audio>
-<div id="hint">click anywhere for sound</div>
-<script>
-const bgm = document.getElementById('bgm'), hint = document.getElementById('hint');
-bgm.volume = 0.8;
-function playMusic() {
-  if (document.hidden) return;
-  // browsers may block sound until the first click/tap/key; the hint stays until it plays
-  bgm.play().then(() => { hint.style.opacity = 0; }).catch(() => {});
-}
-document.addEventListener('visibilitychange', () => { document.hidden ? bgm.pause() : playMusic(); });
-addEventListener('pointerdown', playMusic);
-addEventListener('keydown', playMusic);
-if (!REC) playMusic();
-</script>
 <script>
 
 const TAU = Math.PI * 2;
@@ -442,18 +425,15 @@ function bugsLoop(now) {
 }
 requestAnimationFrame(bugsLoop);
 
-// ---------- ?record : 22s Instagram-story capture (1080x1920 + music) ----------
+// ---------- ?record : 22s Instagram-story capture (1080x1920) ----------
 if (REC) {
-  hint.style.display = 'none';
   const SECS = 22, out = document.createElement('canvas');
   out.width = 1080; out.height = 1920;
   const ox = out.getContext('2d');
-  const ac = new AudioContext(), src = ac.createMediaElementSource(bgm), gain = ac.createGain(), dest = ac.createMediaStreamDestination();
-  src.connect(gain); gain.connect(dest); gain.connect(ac.destination);
-  const stream = new MediaStream([...out.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-  const type = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+  const stream = out.captureStream(30);
+  const type = ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
     .find(t => MediaRecorder.isTypeSupported(t));
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14e6, audioBitsPerSecond: 192e3 });
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14e6 });
   const chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   rec.onstop = () => {
@@ -469,16 +449,11 @@ if (REC) {
     ox.drawImage(bc, 0, 0, 1080, 1920);
     ox.drawImage(cv, 0, 0, 1080, 1920);
     if (t0 === null) {                                   // start everything on the first frame
-      t0 = now; gT = 0; bT = 0; bgm.currentTime = 0;
-      ac.resume(); bgm.play(); rec.start(500);
-      gain.gain.setValueAtTime(0, ac.currentTime);
-      gain.gain.linearRampToValueAtTime(0.9, ac.currentTime + 1);
-      gain.gain.setValueAtTime(0.9, ac.currentTime + SECS - 2);
-      gain.gain.linearRampToValueAtTime(0, ac.currentTime + SECS);
+      t0 = now; gT = 0; bT = 0; rec.start(500);
     }
     const el = (now - t0) / 1000;
     document.title = 'REC ' + el.toFixed(1) + 's';
-    if (el >= SECS) { rec.stop(); bgm.pause(); return; }
+    if (el >= SECS) { rec.stop(); return; }
     requestAnimationFrame(compose);
   })(performance.now());
 }

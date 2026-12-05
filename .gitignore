@@ -1,4 +1,4 @@
-# copyrighted music: not redistributed in the repo (add your own golden-brown.mp3 locally)
+# media files are kept out of the repo
 *.mp3
 *.mp4
 # local tool state
